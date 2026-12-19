@@ -1,6 +1,6 @@
 # Docker Hacking Lab
-### EC-Council | Hands-on Docker Hacking Course
-**Author: Adonis Jimenez | BizDevStudio**
+### Hands-on Docker Hacking Course
+**Author: Adonis Jimenez**
 
 > Warning: This lab contains intentional vulnerabilities. Run in an isolated environment only.
 
