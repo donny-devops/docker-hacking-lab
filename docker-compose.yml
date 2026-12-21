@@ -1,4 +1,16 @@
-﻿version: "3.9"
+# ============================================================================
+#  WARNING: INTENTIONALLY VULNERABLE LAB - run only on an isolated machine/VM.
+#  Several services grant root on the HOST (privileged container, host "/"
+#  mounted read-write, Docker socket mounted). Never run on a shared or
+#  production host, and never expose these ports to a network.
+#
+#  Safety defaults (keep them):
+#    - published ports bind to ${LAB_BIND_ADDRESS:-127.0.0.1} only
+#    - lab-internal is an `internal` network: no route to the host LAN or
+#      the internet for the targets on it
+# ============================================================================
+
+name: docker-hacking-lab
 
 networks:
   lab-external:
@@ -8,6 +20,7 @@ networks:
         - subnet: 172.20.0.0/24
   lab-internal:
     driver: bridge
+    internal: true   # no egress: targets cannot reach the LAN/internet
     ipam:
       config:
         - subnet: 172.22.0.0/24
@@ -37,7 +50,7 @@ services:
       - lab-external
       - lab-internal
     ports:
-      - "8080:80"
+      - "${LAB_BIND_ADDRESS:-127.0.0.1}:8080:80"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
     environment:
@@ -63,8 +76,9 @@ services:
     hostname: registry
     networks:
       - lab-internal
-    ports:
-      - "5000:5000"
+    # No host port: the unauthenticated registry is reached from the attacker
+    # container at http://registry:5000 (lab-internal is internal-only, so
+    # Docker would not publish a host port here anyway).
     restart: "no"
 
   escape-target-privileged:
@@ -94,8 +108,8 @@ services:
     hostname: defender-hardened
     networks:
       - lab-internal
-    ports:
-      - "9002:8080"
+    # No host port (internal-only network); reach it from the attacker
+    # container at http://defender-hardened:8080
     cap_drop:
       - ALL
     read_only: true
