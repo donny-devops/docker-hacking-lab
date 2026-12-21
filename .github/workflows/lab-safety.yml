@@ -1,0 +1,54 @@
+name: Lab safety checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  compose-safety:
+    name: Compose config & exposure guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate docker-compose.yml
+        run: docker compose -f docker-compose.yml config --quiet
+
+      # The lab is intentionally vulnerable. These guards keep it from being
+      # exposed beyond the local machine; they do not "fix" the vulnerable
+      # targets themselves.
+      - name: Published ports must bind to 127.0.0.1
+        run: |
+          docker compose -f docker-compose.yml config --format json > rendered.json
+          exposed=$(jq -r '.services | to_entries[] | .key as $svc
+            | (.value.ports // [])[]
+            | select((.host_ip // "") != "127.0.0.1")
+            | "\($svc): \(.host_ip // "0.0.0.0"):\(.published) -> \(.target)"' rendered.json)
+          if [ -n "$exposed" ]; then
+            echo "::error::Lab ports published beyond localhost:"
+            echo "$exposed"
+            exit 1
+          fi
+          echo "All published ports are bound to 127.0.0.1"
+
+      - name: lab-internal must stay an internal network
+        run: |
+          if [ "$(jq -r '.networks["lab-internal"].internal // false' rendered.json)" != "true" ]; then
+            echo "::error::networks.lab-internal.internal must be true"
+            exit 1
+          fi
+          echo "lab-internal is internal-only"
