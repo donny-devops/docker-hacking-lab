@@ -1,0 +1,19 @@
+# Gitleaks configuration for docker-hacking-lab
+# Uses the singular [allowlist] section: the gitleaks-action bundled
+# Gitleaks 8.24.3 silently ignores the newer [[allowlists]] syntax.
+title = "docker-hacking-lab gitleaks config"
+
+[allowlist]
+description = "Documented lab/example secrets that are intentional teaching material"
+paths = [
+  '''docker-compose\.yml''',
+  '''docker-compose\.hardened\.yml''',
+  '''course/''',
+  '''labs?/''',
+  '''solutions/''',
+  '''tests/''',
+]
+regexes = [
+  '''example-secret''',
+  '''lab[-_ ]?password''',
+]
