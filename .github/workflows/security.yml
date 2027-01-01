@@ -56,7 +56,7 @@ jobs:
       # directly instead - no third-party actions involved.
       - name: Install Trivy
         run: |
-          curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin v0.58.2
+          curl -sL https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz | sudo tar xz -C /usr/local/bin trivy
           trivy --version
 
       - name: Trivy config scan (compose / IaC misconfigurations)
