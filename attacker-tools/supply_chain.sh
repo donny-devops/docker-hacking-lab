@@ -4,18 +4,26 @@
 set -u
 
 echo "[*] Compose image references (floating tags are a finding)"
+# Pinning is a property of the reference itself: only a reference written
+# with @sha256: is pinned. A local image's .Digest field is just the digest
+# of whatever was pulled and does NOT prove the reference was pinned.
+classify_refs() {
+  awk '
+    /image:/ {
+      ref = $2
+      if (ref ~ /@sha256:/) print "[pinned]   " ref
+      else print "[unpinned] " ref
+    }'
+}
 if [[ -f docker-compose.yml ]]; then
-  awk '/image:/{print}' docker-compose.yml
+  classify_refs < docker-compose.yml
 elif [[ -f /workspace/docker-compose.yml ]]; then
-  awk '/image:/{print}' /workspace/docker-compose.yml
+  classify_refs < /workspace/docker-compose.yml
 fi
 
 if command -v docker >/dev/null 2>&1; then
-  echo "[*] Local images missing a digest pin"
-  docker images --format '{{.Repository}}:{{.Tag}} {{.Digest}}' | awk '
-    $2 == "<none>" { print "[unpinned] " $1; next }
-    { print "[pinned] " $1 " " $2 }
-  '
+  echo "[*] Local images (informational only; a digest here is not pin evidence)"
+  docker images --format '{{.Repository}}:{{.Tag}} {{.Digest}}'
 fi
 
 echo "[*] Remediation: pin by digest, sign with cosign, scan in CI, allow-list the registry."

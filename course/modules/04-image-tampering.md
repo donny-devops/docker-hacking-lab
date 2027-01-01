@@ -9,14 +9,14 @@ A typosquat name (`ngiinx`) or a mutated tag is pushed to a registry the pipelin
 ## Noncompliant
 
 ```bash
-docker build -t app:latest .
+docker build -t registry.example/app:latest .
 docker push registry.example/app:latest
 ```
 
 ## Compliant
 
 ```bash
-docker build -t app:1.0 .
+docker build -t registry.example/app:1.0 .
 docker push registry.example/app:1.0
 DIGEST="$(docker image inspect registry.example/app:1.0 --format '{{index .RepoDigests 0}}')"
 cosign sign --key cosign.key "$DIGEST"

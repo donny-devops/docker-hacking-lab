@@ -2,7 +2,8 @@ FROM python:3.12-alpine
 
 WORKDIR /lab
 COPY requirements-dev.txt /lab/requirements-dev.txt
-RUN pip install --no-cache-dir -r requirements-dev.txt
+# tests/test_scripts.py shells out to `bash -n`; alpine ships without bash.
+RUN apk add --no-cache bash && pip install --no-cache-dir -r requirements-dev.txt
 
 COPY tests /lab/tests
 COPY course /lab/course

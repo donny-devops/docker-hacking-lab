@@ -8,7 +8,9 @@ or mutate running systems.
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -26,7 +28,12 @@ EXAMPLE_SECRET_MARKERS = (
     "password123",
 )
 
-LOOPBACK_MARKERS = ("127.0.0.1", "::1", "localhost")
+LOOPBACK_MARKERS = ("localhost",)
+
+# Compose interpolation: ${VAR:-default} or ${VAR-default}. The detector reads
+# raw YAML, so an expression is resolved to its documented default; an
+# expression with no default is unresolved and must not be assumed loopback.
+_INTERPOLATION = re.compile(r"\$\{[A-Za-z_][A-Za-z0-9_]*(?::?-(.*?))?\}")
 
 
 def load_compose(path: Path) -> dict:
@@ -49,35 +56,96 @@ def _volume_strings(service: dict) -> list[str]:
     return out
 
 
+def _resolve_interpolation(value: str) -> str | None:
+    """Resolve Compose ``${VAR:-default}`` expressions to their default.
+
+    Returns None when an expression has no default to resolve to, so callers
+    can treat the value as unknown instead of guessing it is loopback. Note
+    the limit: a runtime override (e.g. LAB_BIND_ADDRESS=0.0.0.0) is not
+    visible in raw YAML; CI should also run the detector against
+    ``docker compose config`` output when overrides are in play.
+    """
+    unresolved = False
+
+    def _sub(match: re.Match) -> str:
+        nonlocal unresolved
+        if match.group(1) is None:
+            unresolved = True
+            return ""
+        return match.group(1)
+
+    resolved = _INTERPOLATION.sub(_sub, value)
+    return None if unresolved else resolved
+
+
 def _ip_is_loopback(value: str) -> bool:
-    text = value.strip().lower().strip("[]")
-    return any(marker in text for marker in LOOPBACK_MARKERS)
+    """True only when the host value parses as a loopback address.
+
+    Parses with ipaddress instead of substring matching: 2001:db8::1 is not
+    loopback even though it contains "::1", and 127.0.0.2 is loopback even
+    though it is not the literal 127.0.0.1.
+    """
+    resolved = _resolve_interpolation(value.strip())
+    if resolved is None:
+        return False
+    text = resolved.strip().lower().strip("[]")
+    if text in LOOPBACK_MARKERS:
+        return True
+    try:
+        return ipaddress.ip_address(text).is_loopback
+    except ValueError:
+        return False
+
+
+def _short_form_host(text: str) -> str | None:
+    """Host portion of a short-form port mapping, or None when omitted.
+
+    Handles ``host:published:target``, ``published:target``, ``target`` and
+    bracketed IPv6 hosts, after resolving Compose interpolation to defaults.
+    """
+    resolved = _resolve_interpolation(text)
+    if resolved is None:
+        return ""  # unknown host: caller treats as not loopback
+    body = re.sub(r"/(tcp|udp|sctp)$", "", resolved.strip())
+    if body.startswith("["):
+        end = body.find("]")
+        return body[1:end] if end != -1 else ""
+    parts = body.split(":")
+    if len(parts) >= 3:
+        return parts[0]
+    if len(parts) == 2:
+        first = parts[0].strip().strip("[]")
+        try:
+            ipaddress.ip_address(first)
+            return first
+        except ValueError:
+            return first if first in LOOPBACK_MARKERS else None
+    return None
 
 
 def published_port_is_broad(mapping) -> bool:
     """True when Compose would bind the host port beyond loopback.
 
     Short form ``8080:80`` publishes on all interfaces. An omitted long-form
-    ``host_ip`` does the same. Loopback and ``${VAR:-127.0.0.1}`` defaults are OK.
+    ``host_ip`` does the same. Loopback hosts and ``${VAR:-127.0.0.1}``
+    defaults are OK; an interpolation with no default is flagged, since its
+    runtime value cannot be verified from the YAML alone.
     """
     if isinstance(mapping, dict):
         if mapping.get("published") is None and mapping.get("target") is None:
             return False
         host_ip = mapping.get("host_ip")
-        if host_ip in (None, "", "0.0.0.0", "::", "*", "[::]"):
+        if host_ip is None or str(host_ip).strip() == "":
             return True
         return not _ip_is_loopback(str(host_ip))
 
     text = str(mapping).strip()
     if not text:
         return False
-    if "0.0.0.0" in text or text.startswith("[::]") or "[::]:" in text:
+    host = _short_form_host(text)
+    if host is None:
         return True
-    if "2375" in text and not _ip_is_loopback(text):
-        return True
-    if _ip_is_loopback(text):
-        return False
-    return True
+    return not _ip_is_loopback(host)
 
 
 def inspect_service(name: str, service: dict) -> list[dict]:
